@@ -1,0 +1,78 @@
+# French translations for PACKAGE package.
+# Copyright (C) 2026 THE PACKAGE'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the PACKAGE package.
+# Automatically generated, 2026.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: JobQueue\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-11-11 19:09+0100\n"
+"PO-Revision-Date: 2026-11-11 19:09+0100\n"
+"Last-Translator: Daniel Berthereau <Daniel.fr@Berthereau.net>\n"
+"Language-Team: none\n"
+"Language: fr\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+"X-Generator: Poedit 3.6\n"
+
+#: Module.php:63
+#, php-format
+msgid "The module %1$s should be upgraded to version %2$s or later."
+msgstr "Le module %1$s doit être mis à jour en version %2$s ou supérieure."
+
+#: src/Form/ConfigForm.php:17
+msgid "Maximum running jobs without group (0 for unlimited)"
+msgstr "Nombre maximal de tâches sans groupe en cours (0 pour illimité)"
+
+#: src/Form/ConfigForm.php:18
+msgid ""
+"A limit applies to all the jobs of all modules, including the long imports, "
+"so a quick job may wait a long time."
+msgstr ""
+"Une limite s’applique à toutes les tâches de tous les modules, y compris les "
+"longs imports : une tâche rapide peut donc attendre longtemps."
+
+#: src/Form/ConfigForm.php:30
+msgid "Maximum running heavy jobs: tiles, derivatives, ocr (0 for unlimited)"
+msgstr ""
+"Nombre maximal de tâches lourdes en cours : tuiles, dérivés, ocr (0 pour "
+"illimité)"
+
+#: src/Form/ConfigForm.php:42
+msgid "Maximum running jobs of indexation (0 for unlimited)"
+msgstr "Nombre maximal de tâches d’indexation en cours (0 pour illimité)"
+
+#: src/Stdlib/JobQueue.php:236
+msgid ""
+"The job #{job_id} is queued in the group \"{group}\": it will start when a "
+"place is available."
+msgstr ""
+"La tâche n° {job_id} est en attente dans le groupe « {group} » : elle "
+"démarrera dès qu’une place sera libre."
+
+#: src/Stdlib/JobQueue.php:351
+msgid "The queue of jobs cannot be processed: {message}"
+msgstr "La file des tâches ne peut pas être traitée : {message}"
+
+#: src/Stdlib/JobQueue.php:419
+msgid ""
+"The process of the job #{job_id} ended without closing the job: its place in "
+"the queue is released."
+msgstr ""
+"Le processus de la tâche n° {job_id} s’est terminé sans clore la tâche : sa "
+"place dans la file est libérée."
+
+#: src/Stdlib/JobQueue.php:426
+msgid ""
+"The job #{job_id} did not start: its place in the queue is released. Check "
+"the php-cli."
+msgstr ""
+"La tâche n° {job_id} n’a pas démarré : sa place dans la file est libérée. "
+"Vérifiez php-cli."
+
+#: config/module.config.php:30
+msgid "Process the queue of jobs"
+msgstr "Traiter la file des tâches"

@@ -1,0 +1,45 @@
+{
+    "name": "daniel-km/omeka-s-module-jobqueue",
+    "type": "omeka-s-module",
+    "description": "Module for Omeka S: Add a queue to run background jobs successively without server overload.",
+    "keywords": [
+        "Omeka S",
+        "Omeka S module",
+        "administration",
+        "job",
+        "queue"
+    ],
+    "license": "CECILL-2.1",
+    "homepage": "https://gitlab.com/Daniel-KM/Omeka-S-module-JobQueue",
+    "authors": [
+        {
+            "name": "Daniel Berthereau",
+            "email": "Daniel.packagist@Berthereau.net"
+        }
+    ],
+    "support": {
+        "issues": "https://gitlab.com/Daniel-KM/Omeka-S-module-JobQueue/-/work_items",
+        "forum": "https://forum.omeka.org/"
+    },
+    "_require (not set until Omeka S merges PR #2432)": {
+        "omeka/omeka-s": "^4.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "JobQueue\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "JobQueueTest\\": "tests/JobQueueTest/"
+        }
+    },
+    "config": {
+        "platform": {
+            "php": "7.4"
+        }
+    },
+    "extra": {
+        "installer-name": "JobQueue"
+    }
+}

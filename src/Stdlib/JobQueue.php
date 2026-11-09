@@ -1,0 +1,477 @@
+<?php declare(strict_types=1);
+
+namespace JobQueue\Stdlib;
+
+use DateTime;
+use Doctrine\DBAL\Connection;
+use JobQueue\Job\DispatchStrategy\Queue;
+use Laminas\EventManager\Event;
+use Laminas\Log\Logger;
+use Omeka\Entity\Job;
+use Omeka\Job\DispatchStrategy\StrategyInterface;
+use Psr\Container\ContainerInterface;
+
+/**
+ * Queue of the background jobs, without daemon.
+ *
+ * - A job dispatched again with the same args before it starts is merged into
+ *   the queued one (see Policy).
+ * - A job of a limited group waits while the group is full, and a job with a
+ *   rule waits while the same job is running.
+ * - The queue is processed when a job ends, when a job is dispatched, when the
+ *   list of jobs is displayed, by the task of the module Cron and by a script
+ *   for the server cron.
+ *
+ * The named lock of the database protects the queue between processes, and it
+ * is released by the database when a process dies.
+ */
+class JobQueue
+{
+    const LOCK = 'omeka_job_queue';
+
+    const STATE_QUEUED = 'queued';
+    const STATE_RUNNING = 'running';
+
+    /**
+     * Delay after which a job that did not start is released, in seconds.
+     */
+    const NOT_STARTED_DELAY = 900;
+
+    /**
+     * @var \Psr\Container\ContainerInterface
+     */
+    protected $services;
+
+    /**
+     * @var \Doctrine\DBAL\Connection
+     */
+    protected $connection;
+
+    /**
+     * @var \JobQueue\Stdlib\Policy
+     */
+    protected $policy;
+
+    /**
+     * @var \Laminas\Log\Logger
+     */
+    protected $logger;
+
+    /**
+     * @var array
+     */
+    protected $limits;
+
+    /**
+     * @var \Omeka\Job\DispatchStrategy\StrategyInterface|null
+     */
+    protected $strategy;
+
+    /**
+     * Group and key of the job being dispatched, between the event and the
+     * strategy.
+     *
+     * @var array|null
+     */
+    protected $pending;
+
+    /**
+     * @var int
+     */
+    protected $lockLevel = 0;
+
+    public function __construct(
+        ContainerInterface $services,
+        Connection $connection,
+        Policy $policy,
+        Logger $logger,
+        array $limits
+    ) {
+        $this->services = $services;
+        $this->connection = $connection;
+        $this->policy = $policy;
+        $this->logger = $logger;
+        $this->limits = $limits;
+    }
+
+    public function getPolicy(): Policy
+    {
+        return $this->policy;
+    }
+
+    public function setPolicy(Policy $policy): self
+    {
+        $this->policy = $policy;
+        return $this;
+    }
+
+    public function setLimits(array $limits): self
+    {
+        $this->limits = $limits;
+        return $this;
+    }
+
+    /**
+     * Strategy that starts the jobs, by default the one of the config.
+     */
+    public function getStrategy(): StrategyInterface
+    {
+        return $this->strategy
+            ?? $this->strategy = $this->services->get('Omeka\Job\DispatchStrategy');
+    }
+
+    public function setStrategy(StrategyInterface $strategy): self
+    {
+        $this->strategy = $strategy;
+        return $this;
+    }
+
+    public function limit(string $group): int
+    {
+        return max(0, (int) ($this->limits[$group] ?? 0));
+    }
+
+    /**
+     * Merge the job into a queued one or route it to the queue.
+     *
+     * Listener of the event "job.dispatch.pre" of the dispatcher of Common.
+     */
+    public function onDispatchPre(Event $event): ?Job
+    {
+        // A strategy set by the caller is kept, for example the synchronous one
+        // in the upgrade of a module or in the tests.
+        if ($event->getParam('strategy')
+            || $this->getStrategy() instanceof \Omeka\Job\DispatchStrategy\Synchronous
+        ) {
+            return null;
+        }
+
+        $class = (string) $event->getParam('class');
+        $args = $event->getParam('args');
+        $args = is_array($args) ? $args : null;
+        $group = $this->policy->group($class, $args);
+        $owner = $this->services->get('Omeka\AuthenticationService')->getIdentity();
+        $key = $this->policy->key($class, $args, $owner ? (int) $owner->getId() : null);
+        if ($key === null && !$this->limit($group)) {
+            return null;
+        }
+
+        $this->lock();
+
+        if ($key !== null) {
+            $queued = $this->connection->fetchAssociative(
+                <<<'SQL'
+                    SELECT job_queue.job_id, job.args
+                    FROM job_queue
+                    INNER JOIN job ON job.id = job_queue.job_id
+                    WHERE job_queue.queue_key = :key
+                        AND job_queue.state = :state
+                        AND job.status = :status
+                    ORDER BY job_queue.id
+                    LIMIT 1
+                    SQL,
+                ['key' => $key, 'state' => self::STATE_QUEUED, 'status' => Job::STATUS_STARTING]
+            );
+            if ($queued) {
+                $merged = $this->policy->merge($class, json_decode((string) $queued['args'], true) ?: null, $args);
+                $this->connection->update(
+                    'job',
+                    ['args' => $merged ? json_encode($merged, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) : null],
+                    ['id' => $queued['job_id']]
+                );
+                $this->unlock();
+                $entityManager = $this->services->get('Omeka\EntityManager');
+                $job = $entityManager->find(Job::class, (int) $queued['job_id']);
+                if ($job) {
+                    $entityManager->refresh($job);
+                }
+                return $job;
+            }
+        }
+
+        // The lock is kept until the job is created and sent to the queue, so
+        // the same job cannot be queued twice by concurrent requests.
+        $this->pending = ['group' => $group, 'key' => $key, 'overlap' => !empty($this->policy->rule($class)['overlap'])];
+        $event->setParam('strategy', new Queue($this));
+        return null;
+    }
+
+    /**
+     * Start the job or queue it.
+     *
+     * Called by the strategy Queue.
+     */
+    public function send(Job $job): void
+    {
+        $pending = $this->pending ?? [
+            'group' => $this->policy->group($job->getClass(), $job->getArgs()),
+            'key' => null,
+            'overlap' => false,
+        ];
+        $this->pending = null;
+
+        if (!$this->lockLevel) {
+            $this->lock();
+        }
+        try {
+            $start = $this->canStart($pending['group'], $pending['key'], $pending['overlap']);
+            $this->connection->insert('job_queue', [
+                'job_id' => $job->getId(),
+                'job_group' => $pending['group'],
+                'queue_key' => $pending['key'],
+                'state' => $start ? self::STATE_RUNNING : self::STATE_QUEUED,
+                'created' => (new DateTime('now'))->format('Y-m-d H:i:s'),
+                'started' => $start ? (new DateTime('now'))->format('Y-m-d H:i:s') : null,
+            ]);
+        } finally {
+            $this->unlock(true);
+        }
+
+        if ($start) {
+            $this->getStrategy()->send($job);
+            return;
+        }
+
+        $this->logger->notice(
+            'The job #{job_id} is queued in the group "{group}": it will start when a place is available.', // @translate
+            ['job_id' => $job->getId(), 'group' => $pending['group']]
+        );
+    }
+
+    /**
+     * Start the queued jobs that can run.
+     *
+     * @return int Number of started jobs.
+     */
+    public function process(): int
+    {
+        if (!$this->hasRows()) {
+            return 0;
+        }
+
+        $this->lock();
+        try {
+            $this->releaseEnded();
+
+            $running = [];
+            $runningKeys = [];
+            foreach ($this->connection->fetchAllAssociative(
+                'SELECT job_group, queue_key FROM job_queue WHERE state = ?',
+                [self::STATE_RUNNING]
+            ) as $row) {
+                $running[$row['job_group']] = ($running[$row['job_group']] ?? 0) + 1;
+                if ($row['queue_key'] !== null) {
+                    $runningKeys[$row['queue_key']] = true;
+                }
+            }
+
+            $toStart = [];
+            $now = (new DateTime('now'))->format('Y-m-d H:i:s');
+            $rows = $this->connection->fetchAllAssociative(
+                <<<'SQL'
+                    SELECT job_queue.id, job_queue.job_id, job_queue.job_group, job_queue.queue_key, job.class, job.status
+                    FROM job_queue
+                    INNER JOIN job ON job.id = job_queue.job_id
+                    WHERE job_queue.state = ?
+                    ORDER BY job_queue.id
+                    SQL,
+                [self::STATE_QUEUED]
+            );
+            foreach ($rows as $row) {
+                // A queued job stopped by the user never starts.
+                if ($row['status'] !== Job::STATUS_STARTING) {
+                    $this->connection->delete('job_queue', ['id' => $row['id']]);
+                    if ($row['status'] === Job::STATUS_STOPPING) {
+                        $this->connection->update(
+                            'job',
+                            ['status' => Job::STATUS_STOPPED, 'ended' => $now],
+                            ['id' => $row['job_id']]
+                        );
+                    }
+                    continue;
+                }
+                $group = $row['job_group'];
+                $limit = $this->limit($group);
+                if ($limit && ($running[$group] ?? 0) >= $limit) {
+                    continue;
+                }
+                $key = $row['queue_key'];
+                if ($key !== null
+                    && isset($runningKeys[$key])
+                    && empty($this->policy->rule($row['class'])['overlap'])
+                ) {
+                    continue;
+                }
+                $this->connection->update(
+                    'job_queue',
+                    ['state' => self::STATE_RUNNING, 'started' => $now],
+                    ['id' => $row['id']]
+                );
+                $running[$group] = ($running[$group] ?? 0) + 1;
+                if ($key !== null) {
+                    $runningKeys[$key] = true;
+                }
+                $toStart[] = (int) $row['job_id'];
+            }
+        } finally {
+            $this->unlock(true);
+        }
+
+        if (!$toStart) {
+            return 0;
+        }
+
+        $entityManager = $this->services->get('Omeka\EntityManager');
+        $dispatcher = $this->services->get(\Omeka\Job\Dispatcher::class);
+        $started = 0;
+        foreach ($toStart as $jobId) {
+            $job = $entityManager->find(Job::class, $jobId);
+            if (!$job) {
+                $this->connection->delete('job_queue', ['job_id' => $jobId]);
+                continue;
+            }
+            $dispatcher->send($job, $this->getStrategy());
+            ++$started;
+        }
+        return $started;
+    }
+
+    /**
+     * Release the place of an ended job and start the next ones.
+     *
+     * Called at the end of the process of a job.
+     */
+    public function onJobEnd(int $jobId): void
+    {
+        try {
+            $this->connection->delete('job_queue', ['job_id' => $jobId]);
+            $this->process();
+        } catch (\Throwable $e) {
+            $this->logger->err(
+                'The queue of jobs cannot be processed: {message}', // @translate
+                ['message' => $e->getMessage()]
+            );
+        }
+    }
+
+    /**
+     * Start all the queued jobs without limit, for example on uninstall.
+     */
+    public function flush(): int
+    {
+        if (!$this->hasRows()) {
+            return 0;
+        }
+        $this->limits = [];
+        $this->policy = new Policy([]);
+        $this->connection->executeStatement(
+            'UPDATE job_queue SET queue_key = NULL WHERE state = ?',
+            [self::STATE_QUEUED]
+        );
+        return $this->process();
+    }
+
+    protected function canStart(string $group, ?string $key, bool $overlap): bool
+    {
+        $this->releaseEnded();
+        $limit = $this->limit($group);
+        if ($limit) {
+            $running = (int) $this->connection->fetchOne(
+                'SELECT COUNT(id) FROM job_queue WHERE state = ? AND job_group = ?',
+                [self::STATE_RUNNING, $group]
+            );
+            if ($running >= $limit) {
+                return false;
+            }
+        }
+        if ($key !== null && !$overlap) {
+            return !$this->connection->fetchOne(
+                'SELECT id FROM job_queue WHERE state = ? AND queue_key = ? LIMIT 1',
+                [self::STATE_RUNNING, $key]
+            );
+        }
+        return true;
+    }
+
+    /**
+     * Release the places of the jobs that ended, crashed or never started.
+     */
+    protected function releaseEnded(): void
+    {
+        $rows = $this->connection->fetchAllAssociative(
+            <<<'SQL'
+                SELECT job_queue.id, job_queue.job_id, job_queue.started, job.status, job.pid
+                FROM job_queue
+                LEFT JOIN job ON job.id = job_queue.job_id
+                WHERE job_queue.state = ?
+                SQL,
+            [self::STATE_RUNNING]
+        );
+        $notStarted = time() - self::NOT_STARTED_DELAY;
+        foreach ($rows as $row) {
+            $release = false;
+            if (!in_array($row['status'], [Job::STATUS_STARTING, Job::STATUS_IN_PROGRESS, Job::STATUS_STOPPING], true)) {
+                $release = true;
+            } elseif ($row['pid']) {
+                if (!$this->isProcessAlive((int) $row['pid'])) {
+                    $release = true;
+                    $this->logger->warn(
+                        'The process of the job #{job_id} ended without closing the job: its place in the queue is released.', // @translate
+                        ['job_id' => $row['job_id']]
+                    );
+                }
+            } elseif ($row['status'] === Job::STATUS_STARTING && strtotime((string) $row['started']) < $notStarted) {
+                $release = true;
+                $this->logger->warn(
+                    'The job #{job_id} did not start: its place in the queue is released. Check the php-cli.', // @translate
+                    ['job_id' => $row['job_id']]
+                );
+            }
+            if ($release) {
+                $this->connection->delete('job_queue', ['id' => $row['id']]);
+            }
+        }
+    }
+
+    /**
+     * Check if a process runs on this server. When it cannot be checked, the
+     * process is considered as alive.
+     */
+    protected function isProcessAlive(int $pid): bool
+    {
+        if (function_exists('posix_kill')) {
+            return posix_kill($pid, 0) || posix_get_last_error() === 1;
+        }
+        if (@is_dir('/proc/1')) {
+            return file_exists('/proc/' . $pid);
+        }
+        return true;
+    }
+
+    protected function hasRows(): bool
+    {
+        return (bool) $this->connection->fetchOne('SELECT id FROM job_queue LIMIT 1');
+    }
+
+    protected function lock(): void
+    {
+        if ($this->lockLevel++) {
+            return;
+        }
+        if (!$this->connection->fetchOne('SELECT GET_LOCK(?, 30)', [self::LOCK])) {
+            $this->lockLevel = 0;
+            throw new \RuntimeException('The queue of jobs is locked by another process.');
+        }
+    }
+
+    protected function unlock(bool $all = false): void
+    {
+        if (!$this->lockLevel) {
+            return;
+        }
+        $this->lockLevel = $all ? 0 : $this->lockLevel - 1;
+        if (!$this->lockLevel) {
+            $this->connection->fetchOne('SELECT RELEASE_LOCK(?)', [self::LOCK]);
+        }
+    }
+}
