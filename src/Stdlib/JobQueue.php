@@ -253,8 +253,9 @@ class JobQueue
         try {
             $this->releaseEnded();
 
-            $running = [];
-            $runningKeys = [];
+            $outside = $this->runningOutsideQueue();
+            $running = $outside['groups'];
+            $runningKeys = $outside['keys'];
             foreach ($this->connection->fetchAllAssociative(
                 'SELECT job_group, queue_key FROM job_queue WHERE state = ?',
                 [self::STATE_RUNNING]
@@ -374,23 +375,76 @@ class JobQueue
     protected function canStart(string $group, ?string $key, bool $overlap): bool
     {
         $this->releaseEnded();
+        $outside = $this->runningOutsideQueue();
         $limit = $this->limit($group);
         if ($limit) {
             $running = (int) $this->connection->fetchOne(
                 'SELECT COUNT(id) FROM job_queue WHERE state = ? AND job_group = ?',
                 [self::STATE_RUNNING, $group]
             );
+            $running += $outside['groups'][$group] ?? 0;
             if ($running >= $limit) {
                 return false;
             }
         }
         if ($key !== null && !$overlap) {
+            if (isset($outside['keys'][$key])) {
+                return false;
+            }
             return !$this->connection->fetchOne(
                 'SELECT id FROM job_queue WHERE state = ? AND queue_key = ? LIMIT 1',
                 [self::STATE_RUNNING, $key]
             );
         }
         return true;
+    }
+
+    /**
+     * List the jobs that run outside the queue, by group and by key.
+     *
+     * A job may be dispatched without the queue, for example by the script
+     * "task.php" of the module Easy Admin, by the script "perform-job.php" of
+     * the core or with an explicit strategy, so it is counted too, else the
+     * limit of a group could be exceeded.
+     *
+     * Only the jobs with a living process are counted: an install may keep
+     * hundreds of old jobs left "in progress" in the database after a crash,
+     * and they must never block the queue. When the processes cannot be
+     * checked on this server, no job is counted, for the same reason.
+     *
+     * @return array Keys "groups" (count by group) and "keys" (used keys).
+     */
+    protected function runningOutsideQueue(): array
+    {
+        $result = ['groups' => [], 'keys' => []];
+        if (!$this->canCheckProcesses()) {
+            return $result;
+        }
+        $rows = $this->connection->fetchAllAssociative(
+            <<<'SQL'
+                SELECT job.class, job.args, job.owner_id, job.pid
+                FROM job
+                LEFT JOIN job_queue ON job_queue.job_id = job.id
+                WHERE job.status IN (?, ?)
+                    AND job.pid IS NOT NULL
+                    AND job_queue.id IS NULL
+                SQL,
+            [Job::STATUS_IN_PROGRESS, Job::STATUS_STOPPING]
+        );
+        foreach ($rows as $row) {
+            if (!$this->isProcessAlive((int) $row['pid'])) {
+                continue;
+            }
+            $args = $row['args'] ? json_decode((string) $row['args'], true) : [];
+            $args = is_array($args) ? $args : [];
+            $group = $this->policy->group($row['class'], $args);
+            $result['groups'][$group] = ($result['groups'][$group] ?? 0) + 1;
+            $key = $this->policy->key($row['class'], $args, $row['owner_id'] === null ? null : (int) $row['owner_id']);
+            if ($key !== null) {
+                $result['keys'][$key] = true;
+            }
+        }
+        return $result;
     }
 
     /**
@@ -437,6 +491,11 @@ class JobQueue
      * Check if a process runs on this server. When it cannot be checked, the
      * process is considered as alive.
      */
+    protected function canCheckProcesses(): bool
+    {
+        return function_exists('posix_kill') || @is_dir('/proc/1');
+    }
+
     protected function isProcessAlive(int $pid): bool
     {
         if (function_exists('posix_kill')) {
