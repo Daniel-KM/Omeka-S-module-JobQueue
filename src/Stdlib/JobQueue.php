@@ -85,6 +85,13 @@ class JobQueue
      */
     protected $lockLevel = 0;
 
+    /**
+     * Ids of the killed jobs to resume once the lock is released.
+     *
+     * @var int[]
+     */
+    protected $toResume = [];
+
     public function __construct(
         ContainerInterface $services,
         Connection $connection,
@@ -323,6 +330,8 @@ class JobQueue
             $this->unlock(true);
         }
 
+        $this->resumeKilledJobs();
+
         if (!$toStart) {
             return 0;
         }
@@ -498,7 +507,7 @@ class JobQueue
     protected function closeKilledJob(int $jobId): void
     {
         $job = $this->connection->fetchAssociative(
-            'SELECT class, status, started FROM job WHERE id = ?',
+            'SELECT class, args, status, started FROM job WHERE id = ?',
             [$jobId]
         );
         if (!$job) {
@@ -524,6 +533,10 @@ class JobQueue
             ['job_id' => $jobId, 'duration' => $duration ?? '?']
         );
 
+        if ($status === Job::STATUS_ERROR && $this->isResumable($job['class'], (string) $job['args'])) {
+            $this->toResume[] = $jobId;
+        }
+
         if ($duration !== null && $status === Job::STATUS_ERROR) {
             $settings = $this->services->get('Omeka\Settings');
             $killed = $settings->get('jobqueue_killed_jobs') ?: [];
@@ -534,6 +547,87 @@ class JobQueue
                 'date' => $now->format('Y-m-d H:i:s'),
             ]);
             $settings->set('jobqueue_killed_jobs', array_slice($killed, 0, self::KILLED_MAX));
+        }
+    }
+
+    /**
+     * Save the state of a running job, so it can be resumed if it is killed.
+     *
+     * The state is stored in the arg "jobqueue_resume" of the job, that the job
+     * reads when it starts. The job should save it after each step that is
+     * committed, for example the last processed id.
+     */
+    public function checkpoint(int $jobId, array $state): void
+    {
+        $args = $this->connection->fetchOne('SELECT args FROM job WHERE id = ?', [$jobId]);
+        $args = $args ? json_decode((string) $args, true) : [];
+        $args = is_array($args) ? $args : [];
+        $args['jobqueue_resume'] = $state;
+        $this->connection->update(
+            'job',
+            ['args' => json_encode($args, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)],
+            ['id' => $jobId]
+        );
+    }
+
+    /**
+     * Check if a killed job can be resumed: its rule allows it, the maximum
+     * number of attempts is not reached and it progressed since its start.
+     */
+    protected function isResumable(string $class, string $args): bool
+    {
+        $max = (int) ($this->policy->rule($class)['resume'] ?? 0);
+        if ($max <= 0) {
+            return false;
+        }
+        $args = json_decode($args, true);
+        if (!is_array($args) || empty($args['jobqueue_resume'])) {
+            return false;
+        }
+        return (int) ($args['jobqueue_resume_attempt'] ?? 0) < $max
+            && $args['jobqueue_resume'] !== ($args['jobqueue_resume_start'] ?? null);
+    }
+
+    /**
+     * Dispatch again the killed jobs from their last state, with their owner.
+     */
+    protected function resumeKilledJobs(): void
+    {
+        $jobIds = array_unique($this->toResume);
+        $this->toResume = [];
+        if (!$jobIds) {
+            return;
+        }
+        $dispatcher = $this->services->get(\Omeka\Job\Dispatcher::class);
+        $entityManager = $this->services->get('Omeka\EntityManager');
+        $storage = $this->services->get('Omeka\AuthenticationService')->getStorage();
+        $identity = $storage->read();
+        foreach ($jobIds as $jobId) {
+            $job = $this->connection->fetchAssociative('SELECT class, args, owner_id FROM job WHERE id = ?', [$jobId]);
+            if (!$job) {
+                continue;
+            }
+            $args = json_decode((string) $job['args'], true) ?: [];
+            $args['jobqueue_resume_attempt'] = (int) ($args['jobqueue_resume_attempt'] ?? 0) + 1;
+            $args['jobqueue_resume_start'] = $args['jobqueue_resume'];
+            // The job runs with the rights of its owner, set at creation.
+            $owner = $job['owner_id'] ? $entityManager->find(\Omeka\Entity\User::class, (int) $job['owner_id']) : null;
+            $storage->write($owner);
+            try {
+                $newJob = $dispatcher->dispatch($job['class'], $args);
+            } catch (\Throwable $e) {
+                $this->logger->err(
+                    'The job #{job_id} cannot be resumed: {message}', // @translate
+                    ['job_id' => $jobId, 'message' => $e->getMessage()]
+                );
+                continue;
+            } finally {
+                $storage->write($identity);
+            }
+            $this->logger->notice(
+                'The job #{job_id} is resumed from its last state as job #{job_id_new} (attempt {attempt}).', // @translate
+                ['job_id' => $jobId, 'job_id_new' => $newJob->getId(), 'attempt' => $args['jobqueue_resume_attempt']]
+            );
         }
     }
 
