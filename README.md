@@ -53,12 +53,14 @@ Usage
 The maximum number of running jobs is set by group in the config form of the
 module, 0 for unlimited:
 
-| Group     | Default | Jobs                                              |
-|-----------|---------|---------------------------------------------------|
-| `default` | 0       | jobs without group                                |
-| `heavy`   | 1       | tiles, derivatives, ocr, text extraction          |
-| `index`   | 1       | indexation of the updated resources               |
-| `backup`  | 1       | backups (limit set in the config only)            |
+| Group         | Default | Jobs                                                                     |
+|---------------|---------|--------------------------------------------------------------------------|
+| `default`     | 0       | jobs without group                                                       |
+| `heavy`       | 1       | tiles, derivatives, ocr, text extraction                                 |
+| `index`       | 1       | indexation of the updated resources                                      |
+| `backup`      | 1       | backups (limit set in the config only)                                   |
+| `third_party` | 1       | calls to a remote service, like an ai (limit set in the config only)     |
+| `thumbnail`   | 3       | external thumbnails, one job by thumbnail (limit set in the config only) |
 
 A limit on the group `default` applies to all the jobs of all modules, including
 the long imports, so a quick job may wait a long time. It is not recommended.
@@ -94,13 +96,17 @@ installed, without dependency:
 - `owner` (default `true`): separate the jobs by owner, since a job runs with
   the rights of its owner.
 - `overlap` (default `false`): allow to run a job while the same job is running.
+- `resume` (default `0`): maximum number of times a job killed by the server is
+  dispatched again from its last state (see below).
 
 A job with a rule is never queued twice with the same args and never runs twice
 at the same time. This module includes default rules for the jobs of the modules
-[Advanced Search], [Bulk Import], [Cache Navigation], [Cron], [Derivative Media],
-[Dynamic Item Sets], [Easy Admin], [Extract Text], [IIIF Search], [IIIF Server],
-[Image Server], [Media Quality], [Search Solr], [Translator] and [Vikus], used
-with the versions of the modules that do not declare them.
+[Access], [Advanced Search], [Ai Generator], [Bulk Import], [Cache Navigation],
+[Chaoticum Seminario], [Cron], [Derivative Media], [Dynamic Item Sets],
+[Easy Admin], [External], [Extract Text], [IIIF Search], [IIIF Server],
+[Image Server], [Log], [Media Quality], [Search Solr], [Sparql], [Translator],
+[Vikus] and [Zip], used with the versions of the modules that do not declare
+them.
 
 A job dispatched with an explicit strategy, for example the synchronous one,
 bypasses the queue. When the default strategy of Omeka is the synchronous one,
@@ -122,9 +128,46 @@ php modules/JobQueue/data/scripts/process.php --server-url https://example.org -
 ```
 
 The place of a job that ended without closing, for example after a crash, is
-released, and the place of a job that did not start after 15 minutes too, with
-a warning in the logs. A queued job stopped by the user never starts. On
+released and the job is set as error, with its duration in its log, and the
+place of a job that did not start after 15 minutes is released too, with a
+warning in the logs. A queued job stopped by the user never starts. On
 uninstall, the queued jobs are started.
+
+### Shared hosts with a limit of duration
+
+Some shared hosts kill the long processes without warning, so the job remains
+"in progress" without process and its work is partially done. For example, the
+shared hosts of OVH kill the php processes after about three minutes, even when
+they wait, so the jobs started from the admin interface are killed too.
+
+The durations of the last jobs killed this way are displayed in the config form
+of the module: if they are similar, it is the limit of the server, so the long
+tasks should be split into small batches.
+
+A job with the rule `resume` is dispatched again automatically from its last
+state, with the same owner, as long as it progresses. To be resumable, the job
+saves its state after each committed step and reads it when it starts:
+
+```php
+// After each batch.
+$jobQueue->checkpoint($this->job->getId(), ['last_id' => $lastId]);
+// At start.
+$lastId = (int) ($this->getArg('jobqueue_resume')['last_id'] ?? 0);
+```
+
+The recreation of the thumbnails of the module [Easy Admin] is resumable.
+
+### Jobs outside the queue
+
+A job may be dispatched without the queue, by the script "task.php" of the
+module [Easy Admin], by the script "perform-job.php" of the core or with an
+explicit strategy. Such a job fills its group too, so the limits are kept.
+
+Only the jobs with a living process are taken into account: an install may keep
+hundreds of old jobs left "in progress" in the database after a crash, and they
+never block the queue. When the processes cannot be checked on the server, no
+job outside the queue is counted, for the same reason. The task "Check and stop
+dead jobs" of the module [Easy Admin] cleans these old jobs.
 
 ### Notes
 
@@ -201,21 +244,28 @@ This module was built for the maintenance of the digital library [Numistral].
 [Common]: https://gitlab.com/Daniel-KM/Omeka-S-module-Common
 [installing a module]: https://omeka.org/s/docs/user-manual/modules/#installing-modules
 [JobQueue.zip]: https://gitlab.com/Daniel-KM/Omeka-S-module-JobQueue/-/releases
+[Access]: https://gitlab.com/Daniel-KM/Omeka-S-module-Access
 [Advanced Search]: https://gitlab.com/Daniel-KM/Omeka-S-module-AdvancedSearch
+[Ai Generator]: https://gitlab.com/Daniel-KM/Omeka-S-module-AiGenerator
 [Bulk Import]: https://gitlab.com/Daniel-KM/Omeka-S-module-BulkImport
 [Cache Navigation]: https://gitlab.com/Daniel-KM/Omeka-S-module-CacheNavigation
+[Chaoticum Seminario]: https://github.com/samszo/Omeka-S-module-ChaoticumSeminario
 [Cron]: https://gitlab.com/Daniel-KM/Omeka-S-module-Cron
 [Derivative Media]: https://gitlab.com/Daniel-KM/Omeka-S-module-DerivativeMedia
 [Dynamic Item Sets]: https://gitlab.com/Daniel-KM/Omeka-S-module-DynamicItemSets
 [Easy Admin]: https://gitlab.com/Daniel-KM/Omeka-S-module-EasyAdmin
+[External]: https://gitlab.com/Daniel-KM/Omeka-S-module-External
 [Extract Text]: https://github.com/omeka-s-modules/ExtractText
 [IIIF Search]: https://gitlab.com/Daniel-KM/Omeka-S-module-IiifSearch
 [IIIF Server]: https://gitlab.com/Daniel-KM/Omeka-S-module-IiifServer
 [Image Server]: https://gitlab.com/Daniel-KM/Omeka-S-module-ImageServer
+[Log]: https://gitlab.com/Daniel-KM/Omeka-S-module-Log
 [Media Quality]: https://gitlab.com/Daniel-KM/Omeka-S-module-MediaQuality
 [Search Solr]: https://gitlab.com/Daniel-KM/Omeka-S-module-SearchSolr
+[Sparql]: https://gitlab.com/Daniel-KM/Omeka-S-module-Sparql
 [Translator]: https://gitlab.com/Daniel-KM/Omeka-S-module-Translator
 [Vikus]: https://gitlab.com/Daniel-KM/Omeka-S-module-Vikus
+[Zip]: https://gitlab.com/Daniel-KM/Omeka-S-module-Zip
 [module issues]: https://gitlab.com/Daniel-KM/Omeka-S-module-JobQueue/-/work_items
 [CeCILL v2.1]: https://www.cecill.info/licences/Licence_CeCILL_V2.1-en.html
 [GNU/GPL]: https://www.gnu.org/licenses/gpl-3.0.html
