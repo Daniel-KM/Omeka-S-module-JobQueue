@@ -33,6 +33,7 @@ use Common\TraitModule;
 use Laminas\EventManager\Event;
 use Laminas\EventManager\SharedEventManagerInterface;
 use Laminas\Mvc\MvcEvent;
+use Laminas\View\Renderer\PhpRenderer;
 use Omeka\Module\AbstractModule;
 
 /**
@@ -49,7 +50,9 @@ use Omeka\Module\AbstractModule;
  */
 class Module extends AbstractModule
 {
-    use TraitModule;
+    use TraitModule {
+        getConfigForm as protected getConfigFormTrait;
+    }
 
     public const NAMESPACE = __NAMESPACE__;
 
@@ -112,6 +115,36 @@ class Module extends AbstractModule
             'easyadmin.cron.execute',
             [$this, 'handleCronExecute']
         );
+    }
+
+    public function getConfigForm(PhpRenderer $renderer)
+    {
+        $this->warnKilledJobs();
+        return $this->getConfigFormTrait($renderer);
+    }
+
+    /**
+     * Warn about the jobs killed recently, that may reveal a limit of duration.
+     */
+    protected function warnKilledJobs(): void
+    {
+        $services = $this->getServiceLocator();
+        $killed = $services->get('JobQueue\JobQueue')->getKilledJobs();
+        if (!$killed) {
+            return;
+        }
+        $durations = array_column($killed, 'duration');
+        $message = new \Common\Stdlib\PsrMessage(
+            'Recently, {count} jobs ended without closing after {min} to {max} seconds (last: job #{job_id} on {date}). If the durations are similar, the server probably limits the duration of the processes: split the long tasks into small batches.', // @translate
+            [
+                'count' => count($killed),
+                'min' => min($durations),
+                'max' => max($durations),
+                'job_id' => $killed[0]['job_id'],
+                'date' => $killed[0]['date'],
+            ]
+        );
+        $services->get('ControllerPluginManager')->get('messenger')->addWarning($message);
     }
 
     public function processQueue(): void

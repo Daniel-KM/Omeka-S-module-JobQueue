@@ -38,6 +38,11 @@ class JobQueue
     const NOT_STARTED_DELAY = 900;
 
     /**
+     * Number of killed jobs kept to estimate the limit of the server.
+     */
+    const KILLED_MAX = 20;
+
+    /**
      * @var \Psr\Container\ContainerInterface
      */
     protected $services;
@@ -469,10 +474,7 @@ class JobQueue
             } elseif ($row['pid']) {
                 if (!$this->isProcessAlive((int) $row['pid'])) {
                     $release = true;
-                    $this->logger->warn(
-                        'The process of the job #{job_id} ended without closing the job: its place in the queue is released.', // @translate
-                        ['job_id' => $row['job_id']]
-                    );
+                    $this->closeKilledJob((int) $row['job_id']);
                 }
             } elseif ($row['status'] === Job::STATUS_STARTING && strtotime((string) $row['started']) < $notStarted) {
                 $release = true;
@@ -485,6 +487,62 @@ class JobQueue
                 $this->connection->delete('job_queue', ['id' => $row['id']]);
             }
         }
+    }
+
+    /**
+     * Close a job whose process died without closing it, and keep its duration.
+     *
+     * A process killed by the server, for example by a limit of duration on a
+     * shared host, cannot close its job, so it remains "in progress" forever.
+     */
+    protected function closeKilledJob(int $jobId): void
+    {
+        $job = $this->connection->fetchAssociative(
+            'SELECT class, status, started FROM job WHERE id = ?',
+            [$jobId]
+        );
+        if (!$job) {
+            return;
+        }
+
+        $now = new DateTime('now');
+        $duration = $job['started'] ? max(0, $now->getTimestamp() - strtotime((string) $job['started'])) : null;
+        $status = $job['status'] === Job::STATUS_STOPPING ? Job::STATUS_STOPPED : Job::STATUS_ERROR;
+        // Same format than the log writer of the jobs.
+        $message = sprintf(
+            '%s ERR (3): The process of the job ended without closing it after %s seconds: the server may limit the duration of the processes.',
+            $now->format('c'),
+            $duration ?? '?'
+        );
+        $this->connection->executeStatement(
+            'UPDATE job SET status = ?, ended = ?, log = CONCAT(COALESCE(log, ""), ?) WHERE id = ?',
+            [$status, $now->format('Y-m-d H:i:s'), $message . PHP_EOL, $jobId]
+        );
+
+        $this->logger->err(
+            'The process of the job #{job_id} ended without closing it after {duration} seconds: the job is set as error and its place in the queue is released. The server may limit the duration of the processes.', // @translate
+            ['job_id' => $jobId, 'duration' => $duration ?? '?']
+        );
+
+        if ($duration !== null && $status === Job::STATUS_ERROR) {
+            $settings = $this->services->get('Omeka\Settings');
+            $killed = $settings->get('jobqueue_killed_jobs') ?: [];
+            array_unshift($killed, [
+                'job_id' => $jobId,
+                'class' => $job['class'],
+                'duration' => $duration,
+                'date' => $now->format('Y-m-d H:i:s'),
+            ]);
+            $settings->set('jobqueue_killed_jobs', array_slice($killed, 0, self::KILLED_MAX));
+        }
+    }
+
+    /**
+     * Get the jobs killed recently, most recent first.
+     */
+    public function getKilledJobs(): array
+    {
+        return $this->services->get('Omeka\Settings')->get('jobqueue_killed_jobs') ?: [];
     }
 
     /**
