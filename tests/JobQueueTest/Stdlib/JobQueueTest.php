@@ -116,6 +116,72 @@ class JobQueueTest extends AbstractHttpControllerTestCase
         $this->assertSame([$running->getId(), $queued->getId()], $this->strategy->started);
     }
 
+    public function testKilledJobIsSetAsErrorWithItsDuration(): void
+    {
+        $settings = $this->getApplicationServiceLocator()->get('Omeka\Settings');
+        $settings->delete('jobqueue_killed_jobs');
+        $running = $this->dispatchJob(['ids' => [1]]);
+
+        // A process killed by the server after three minutes.
+        $started = (new \DateTime('-180 seconds'))->format('Y-m-d H:i:s');
+        $this->connection()->update('job', ['status' => Job::STATUS_IN_PROGRESS, 'pid' => 4194305, 'started' => $started], ['id' => $running->getId()]);
+        $this->jobQueue->process();
+
+        $job = $this->connection()->fetchAssociative('SELECT status, ended, log FROM job WHERE id = ?', [$running->getId()]);
+        $this->assertSame(Job::STATUS_ERROR, $job['status']);
+        $this->assertNotNull($job['ended']);
+        $this->assertStringContainsString('ended without closing it after', (string) $job['log']);
+        $this->assertNull($this->state($running));
+
+        $killed = $this->jobQueue->getKilledJobs();
+        $this->assertSame($running->getId(), $killed[0]['job_id']);
+        $this->assertGreaterThanOrEqual(180, $killed[0]['duration']);
+        $this->assertLessThan(200, $killed[0]['duration']);
+        $settings->delete('jobqueue_killed_jobs');
+    }
+
+    public function testKilledJobIsResumedFromItsCheckpoint(): void
+    {
+        $this->jobQueue->setPolicy(new Policy([
+            DummyJob::class => ['group' => 'test', 'resume' => 2],
+        ]));
+        $running = $this->dispatchJob(['ids' => [1]]);
+        $this->jobQueue->checkpoint($running->getId(), ['last_id' => 25]);
+
+        $this->killJob($running);
+        $this->jobQueue->process();
+
+        $this->assertCount(2, $this->strategy->started);
+        $resumedId = end($this->strategy->started);
+        $this->jobIds[] = $resumedId;
+        $resumed = $this->connection()->fetchAssociative('SELECT args, owner_id FROM job WHERE id = ?', [$resumedId]);
+        $args = json_decode($resumed['args'], true);
+        $this->assertSame(['last_id' => 25], $args['jobqueue_resume']);
+        $this->assertSame(['last_id' => 25], $args['jobqueue_resume_start']);
+        $this->assertSame(1, $args['jobqueue_resume_attempt']);
+        $this->assertSame([1], $args['ids']);
+        $this->assertEquals($running->getOwner()->getId(), $resumed['owner_id']);
+    }
+
+    public function testKilledJobWithoutProgressIsNotResumed(): void
+    {
+        $this->jobQueue->setPolicy(new Policy([
+            DummyJob::class => ['group' => 'test', 'resume' => 2],
+        ]));
+        $running = $this->dispatchJob([
+            'ids' => [1],
+            'jobqueue_resume' => ['last_id' => 25],
+            'jobqueue_resume_start' => ['last_id' => 25],
+            'jobqueue_resume_attempt' => 1,
+        ]);
+
+        $this->killJob($running);
+        $this->jobQueue->process();
+
+        $this->assertSame([$running->getId()], $this->strategy->started);
+        $this->assertSame(Job::STATUS_ERROR, $this->connection()->fetchOne('SELECT status FROM job WHERE id = ?', [$running->getId()]));
+    }
+
     public function testQueuedJobStoppedByTheUserNeverStarts(): void
     {
         $running = $this->dispatchJob(['ids' => [1]]);
@@ -148,11 +214,80 @@ class JobQueueTest extends AbstractHttpControllerTestCase
         $this->assertSame([$running->getId(), $queued->getId(), $other->getId()], $this->strategy->started);
     }
 
+    /**
+     * An install may keep hundreds of old jobs left "in progress" in the
+     * database after a crash, without any process: they must never fill a
+     * group and block the queue.
+     */
+    public function testOldJobsWithoutProcessDoNotBlockTheQueue(): void
+    {
+        $stalled = $this->insertStalledJobs(5, 4194305);
+
+        $running = $this->dispatchJob(['ids' => [1]]);
+
+        $this->assertSame([$running->getId()], $this->strategy->started);
+        $this->assertSame(JobQueue::STATE_RUNNING, $this->state($running));
+        $this->assertSame(count($stalled), (int) $this->connection()->fetchOne(
+            'SELECT COUNT(id) FROM job WHERE id IN (' . implode(',', $stalled) . ') AND status = ?',
+            [Job::STATUS_IN_PROGRESS]
+        ));
+    }
+
+    /**
+     * A job dispatched outside the queue, for example by a script, fills the
+     * group too, else the limit would be exceeded.
+     */
+    public function testJobRunningOutsideTheQueueFillsTheGroup(): void
+    {
+        $outside = $this->insertStalledJobs(1, getmypid())[0];
+
+        $queued = $this->dispatchJob(['ids' => [1]]);
+
+        $this->assertSame([], $this->strategy->started);
+        $this->assertSame(JobQueue::STATE_QUEUED, $this->state($queued));
+
+        // The job ends: the next one starts.
+        $this->connection()->update('job', ['status' => Job::STATUS_COMPLETED], ['id' => $outside]);
+        $this->assertSame(1, $this->jobQueue->process());
+        $this->assertSame([$queued->getId()], $this->strategy->started);
+    }
+
+    /**
+     * @return int[] The ids of the jobs.
+     */
+    protected function insertStalledJobs(int $count, int $pid): array
+    {
+        $ids = [];
+        for ($i = 0; $i < $count; ++$i) {
+            $this->connection()->insert('job', [
+                'status' => Job::STATUS_IN_PROGRESS,
+                'class' => DummyJob::class,
+                'args' => json_encode(['ids' => [900 + $i]]),
+                'pid' => $pid,
+                'started' => (new \DateTime('-1 year'))->format('Y-m-d H:i:s'),
+            ]);
+            $id = (int) $this->connection()->lastInsertId();
+            $ids[] = $id;
+            $this->jobIds[] = $id;
+        }
+        return $ids;
+    }
+
     protected function dispatchJob(array $args): Job
     {
         $job = $this->dispatcher()->dispatch(DummyJob::class, $args);
         $this->jobIds[] = $job->getId();
         return $job;
+    }
+
+    protected function killJob(Job $job): void
+    {
+        // A process that does not exist.
+        $this->connection()->update(
+            'job',
+            ['status' => Job::STATUS_IN_PROGRESS, 'pid' => 4194305, 'started' => (new \DateTime('-180 seconds'))->format('Y-m-d H:i:s')],
+            ['id' => $job->getId()]
+        );
     }
 
     protected function dispatcher(): \Omeka\Job\Dispatcher
