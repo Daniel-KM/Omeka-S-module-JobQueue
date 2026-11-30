@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-11 19:09+0100\n"
+"POT-Creation-Date: 2026-11-30 00:00+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -17,9 +17,17 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: Module.php:63
+#: Module.php:66
 #, php-format
 msgid "The module %1$s should be upgraded to version %2$s or later."
+msgstr ""
+
+#: Module.php:138
+msgid ""
+"Recently, {count} jobs ended without closing after {min} to {max} seconds "
+"(last: job #{job_id} on {date}). If the durations are similar, the server "
+"probably limits the duration of the processes: split the long tasks into "
+"small batches."
 msgstr ""
 
 #: src/Form/ConfigForm.php:17
@@ -40,26 +48,37 @@ msgstr ""
 msgid "Maximum running jobs of indexation (0 for unlimited)"
 msgstr ""
 
-#: src/Stdlib/JobQueue.php:236
+#: src/Stdlib/JobQueue.php:248
 msgid ""
 "The job #{job_id} is queued in the group \"{group}\": it will start when a "
 "place is available."
 msgstr ""
 
-#: src/Stdlib/JobQueue.php:351
+#: src/Stdlib/JobQueue.php:366
 msgid "The queue of jobs cannot be processed: {message}"
 msgstr ""
 
-#: src/Stdlib/JobQueue.php:419
-msgid ""
-"The process of the job #{job_id} ended without closing the job: its place in "
-"the queue is released."
-msgstr ""
-
-#: src/Stdlib/JobQueue.php:426
+#: src/Stdlib/JobQueue.php:491
 msgid ""
 "The job #{job_id} did not start: its place in the queue is released. Check "
 "the php-cli."
+msgstr ""
+
+#: src/Stdlib/JobQueue.php:532
+msgid ""
+"The process of the job #{job_id} ended without closing it after {duration} "
+"seconds: the job is set as error and its place in the queue is released. The "
+"server may limit the duration of the processes."
+msgstr ""
+
+#: src/Stdlib/JobQueue.php:620
+msgid "The job #{job_id} cannot be resumed: {message}"
+msgstr ""
+
+#: src/Stdlib/JobQueue.php:628
+msgid ""
+"The job #{job_id} is resumed from its last state as job #{job_id_new} "
+"(attempt {attempt})."
 msgstr ""
 
 #: config/module.config.php:30

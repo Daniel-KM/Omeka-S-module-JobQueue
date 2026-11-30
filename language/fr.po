@@ -7,8 +7,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: JobQueue\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-11 19:09+0100\n"
-"PO-Revision-Date: 2026-11-11 19:09+0100\n"
+"POT-Creation-Date: 2026-11-30 00:00+0000\n"
+"PO-Revision-Date: 2026-11-30 00:00+0000\n"
 "Last-Translator: Daniel Berthereau <Daniel.fr@Berthereau.net>\n"
 "Language-Team: none\n"
 "Language: fr\n"
@@ -18,10 +18,22 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 "X-Generator: Poedit 3.6\n"
 
-#: Module.php:63
+#: Module.php:66
 #, php-format
 msgid "The module %1$s should be upgraded to version %2$s or later."
 msgstr "Le module %1$s doit être mis à jour en version %2$s ou supérieure."
+
+#: Module.php:138
+msgid ""
+"Recently, {count} jobs ended without closing after {min} to {max} seconds "
+"(last: job #{job_id} on {date}). If the durations are similar, the server "
+"probably limits the duration of the processes: split the long tasks into "
+"small batches."
+msgstr ""
+"Récemment, {count} tâches se sont arrêtées sans être closes après {min} à "
+"{max} secondes (dernière : tâche #{job_id} le {date}). Si les durées sont "
+"proches, le serveur limite probablement la durée des processus : découper "
+"les longs traitements en petits lots."
 
 #: src/Form/ConfigForm.php:17
 msgid "Maximum running jobs without group (0 for unlimited)"
@@ -45,7 +57,7 @@ msgstr ""
 msgid "Maximum running jobs of indexation (0 for unlimited)"
 msgstr "Nombre maximal de tâches d’indexation en cours (0 pour illimité)"
 
-#: src/Stdlib/JobQueue.php:236
+#: src/Stdlib/JobQueue.php:248
 msgid ""
 "The job #{job_id} is queued in the group \"{group}\": it will start when a "
 "place is available."
@@ -53,25 +65,39 @@ msgstr ""
 "La tâche n° {job_id} est en attente dans le groupe « {group} » : elle "
 "démarrera dès qu’une place sera libre."
 
-#: src/Stdlib/JobQueue.php:351
+#: src/Stdlib/JobQueue.php:366
 msgid "The queue of jobs cannot be processed: {message}"
 msgstr "La file des tâches ne peut pas être traitée : {message}"
 
-#: src/Stdlib/JobQueue.php:419
-msgid ""
-"The process of the job #{job_id} ended without closing the job: its place in "
-"the queue is released."
-msgstr ""
-"Le processus de la tâche n° {job_id} s’est terminé sans clore la tâche : sa "
-"place dans la file est libérée."
-
-#: src/Stdlib/JobQueue.php:426
+#: src/Stdlib/JobQueue.php:491
 msgid ""
 "The job #{job_id} did not start: its place in the queue is released. Check "
 "the php-cli."
 msgstr ""
 "La tâche n° {job_id} n’a pas démarré : sa place dans la file est libérée. "
 "Vérifiez php-cli."
+
+#: src/Stdlib/JobQueue.php:532
+msgid ""
+"The process of the job #{job_id} ended without closing it after {duration} "
+"seconds: the job is set as error and its place in the queue is released. The "
+"server may limit the duration of the processes."
+msgstr ""
+"Le processus de la tâche #{job_id} s’est arrêté sans la clore après "
+"{duration} secondes : la tâche est passée en erreur et sa place dans la file "
+"est libérée. Le serveur limite peut-être la durée des processus."
+
+#: src/Stdlib/JobQueue.php:620
+msgid "The job #{job_id} cannot be resumed: {message}"
+msgstr "La tâche #{job_id} ne peut pas être reprise : {message}"
+
+#: src/Stdlib/JobQueue.php:628
+msgid ""
+"The job #{job_id} is resumed from its last state as job #{job_id_new} "
+"(attempt {attempt})."
+msgstr ""
+"La tâche #{job_id} est reprise depuis son dernier état sous le numéro "
+"#{job_id_new} (essai {attempt})."
 
 #: config/module.config.php:30
 msgid "Process the queue of jobs"
