@@ -53,14 +53,17 @@ Usage
 The maximum number of running jobs is set by group in the config form of the
 module, 0 for unlimited:
 
-| Group         | Default | Jobs                                                                     |
-|---------------|---------|--------------------------------------------------------------------------|
-| `default`     | 0       | jobs without group                                                       |
-| `heavy`       | 1       | tiles, derivatives, ocr, text extraction                                 |
-| `index`       | 1       | indexation of the updated resources                                      |
-| `backup`      | 1       | backups (limit set in the config only)                                   |
-| `third_party` | 1       | calls to a remote service, like an ai (limit set in the config only)     |
-| `thumbnail`   | 3       | external thumbnails, one job by thumbnail (limit set in the config only) |
+| Group     | Default | Jobs                                                                 |
+|-----------|---------|----------------------------------------------------------------------|
+| `default` | 0       | jobs without group                                                   |
+| `heavy`   | 1       | tiles, derivatives, ocr, text extraction, imports and undo, backups  |
+| `index`   | 1       | indexation of the updated resources                                  |
+| `remote`  | 2       | calls to a remote service, like an ai, and external thumbnails       |
+
+The groups follow the resource used by the jobs: the disks and the processors
+for `heavy`, the database and the search engine for `index`, the network for
+`remote`. The older groups `backup`, `import` and `reference` are processed as
+`heavy`, and `third_party` and `thumbnail` as `remote`.
 
 A limit on the group `default` applies to all the jobs of all modules, including
 the long imports, so a quick job may wait a long time. It is not recommended.
@@ -100,13 +103,19 @@ installed, without dependency:
   dispatched again from its last state (see below).
 
 A job with a rule is never queued twice with the same args and never runs twice
-at the same time. This module includes default rules for the jobs of the modules
-[Access], [Advanced Search], [Ai Generator], [Bulk Import], [Cache Navigation],
-[Chaoticum Seminario], [Cron], [Derivative Media], [Dynamic Item Sets],
-[Easy Admin], [External], [Extract Text], [IIIF Search], [IIIF Server],
-[Image Server], [Log], [Media Quality], [Search Solr], [Sparql], [Translator],
-[Vikus] and [Zip], used with the versions of the modules that do not declare
-them.
+at the same time. When the same job is dispatched again while it is waiting, the
+user is warned that it is not added twice, except when its ids are merged.
+
+This module includes default rules for the jobs of the modules [Access],
+[Advanced Search], [Ai Generator], [Bulk Import], [Cache Navigation], [Chaoticum
+Seminario], [Cmap Import], [Cron], [CSV Import], [Derivative Media], [DSpace
+Connector], [Dynamic Item Sets], [EAD], [EAD Import], [Easy Admin], [External],
+[Extract Text], [Fedora Connector], [IIIF Search], [IIIF Server], [Image
+Server], [Log], [Media Quality], [OAI-PMH Harvester], [Omeka Classic Importer],
+[Omeka S Item Importer], [Reference], [Scripto], [Search Solr], [Sparql],
+[Translator], [Vikus], [Zip], [Zotero Import] and [Zotero Import Plus], used
+with the versions of the modules that do not declare them. The imports and their
+undo are in the group `heavy`.
 
 A job dispatched with an explicit strategy, for example the synchronous one,
 bypasses the queue. When the default strategy of Omeka is the synchronous one,
@@ -183,6 +192,7 @@ TODO
 - [ ] Delay the start of a job to merge a burst of dispatches (debounce).
 - [ ] Priorities.
 - [ ] Display the queue in the list of jobs.
+- [ ] Automatic adaptation of the config to the number of cpu.
 
 
 Warning
@@ -266,6 +276,19 @@ This module was built for the maintenance of the digital library [Numistral].
 [Translator]: https://gitlab.com/Daniel-KM/Omeka-S-module-Translator
 [Vikus]: https://gitlab.com/Daniel-KM/Omeka-S-module-Vikus
 [Zip]: https://gitlab.com/Daniel-KM/Omeka-S-module-Zip
+[Cmap Import]: https://github.com/samszo/Omeka-S-module-CmapImport
+[CSV Import]: https://omeka.org/s/docs/user-manual/modules/csvimport
+[DSpace Connector]: https://omeka.org/s/docs/user-manual/modules/dspaceconnector
+[EAD]: https://gitlab.com/Daniel-KM/Omeka-S-module-Ead
+[EAD Import]: https://github.com/biblibre/omeka-s-module-EADImport
+[Fedora Connector]: https://omeka.org/s/docs/user-manual/modules/fedoraconnector
+[OAI-PMH Harvester]: https://gitlab.com/Daniel-KM/Omeka-S-module-OaiPmhHarvester
+[Omeka Classic Importer]: https://omeka.org/s/docs/user-manual/modules/omekaCimporter
+[Omeka S Item Importer]: https://omeka.org/s/docs/user-manual/modules/ositemimporter
+[Reference]: https://gitlab.com/Daniel-KM/Omeka-S-module-Reference
+[Scripto]: https://omeka.org/s/docs/user-manual/modules/scripto
+[Zotero Import]: https://omeka.org/s/docs/user-manual/modules/zoteroimport
+[Zotero Import Plus]: https://github.com/samszo/ZoteroImportPlus
 [module issues]: https://gitlab.com/Daniel-KM/Omeka-S-module-JobQueue/-/work_items
 [CeCILL v2.1]: https://www.cecill.info/licences/Licence_CeCILL_V2.1-en.html
 [GNU/GPL]: https://www.gnu.org/licenses/gpl-3.0.html
