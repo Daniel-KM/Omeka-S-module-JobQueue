@@ -26,7 +26,7 @@ class JobQueueFactory implements FactoryInterface
         return new JobQueue(
             $services,
             $services->get('Omeka\Connection'),
-            new Policy($config['jobs'] ?? []),
+            new Policy($config['jobs'] ?? [], $config['aliases'] ?? []),
             $services->get('Omeka\Logger'),
             $limits
         );

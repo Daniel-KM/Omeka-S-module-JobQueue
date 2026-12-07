@@ -27,7 +27,7 @@ class ConfigForm extends Form
                 'name' => 'jobqueue_limit_heavy',
                 'type' => Element\Number::class,
                 'options' => [
-                    'label' => 'Maximum running heavy jobs: tiles, derivatives, ocr (0 for unlimited)', // @translate
+                    'label' => 'Maximum running heavy jobs: tiles, derivatives, ocr, imports, backups (0 for unlimited)', // @translate
                 ],
                 'attributes' => [
                     'id' => 'jobqueue_limit_heavy',
@@ -46,10 +46,22 @@ class ConfigForm extends Form
                     'min' => 0,
                     'step' => 1,
                 ],
+            ])
+            ->add([
+                'name' => 'jobqueue_limit_remote',
+                'type' => Element\Number::class,
+                'options' => [
+                    'label' => 'Maximum running jobs calling a remote service: ai, external thumbnails (0 for unlimited)', // @translate
+                ],
+                'attributes' => [
+                    'id' => 'jobqueue_limit_remote',
+                    'min' => 0,
+                    'step' => 1,
+                ],
             ]);
 
         $inputFilter = $this->getInputFilter();
-        foreach (['jobqueue_limit_default', 'jobqueue_limit_heavy', 'jobqueue_limit_index'] as $name) {
+        foreach (['jobqueue_limit_default', 'jobqueue_limit_heavy', 'jobqueue_limit_index', 'jobqueue_limit_remote'] as $name) {
             $inputFilter->add(['name' => $name, 'required' => false]);
         }
     }

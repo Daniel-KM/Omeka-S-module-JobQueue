@@ -28,9 +28,15 @@ class Policy
      */
     protected $rules;
 
-    public function __construct(array $rules)
+    /**
+     * @var array Old groups mapped to the current ones.
+     */
+    protected $aliases;
+
+    public function __construct(array $rules, array $aliases = [])
     {
         $this->rules = $rules;
+        $this->aliases = $aliases;
     }
 
     public function rule(string $class): ?array
@@ -59,10 +65,18 @@ class Policy
                 }
             }
             if (!$hasIds) {
-                return (string) $rule['group_all'];
+                return $this->alias((string) $rule['group_all']);
             }
         }
-        return (string) ($rule['group'] ?? '') ?: 'default';
+        return $this->alias((string) ($rule['group'] ?? '') ?: 'default');
+    }
+
+    /**
+     * Current group of an old group, still declared by an older module.
+     */
+    protected function alias(string $group): string
+    {
+        return $this->aliases[$group] ?? $group;
     }
 
     /**

@@ -40,14 +40,18 @@ return [
             'jobqueue_limit_default' => 0,
             'jobqueue_limit_heavy' => 1,
             'jobqueue_limit_index' => 1,
+            'jobqueue_limit_remote' => 2,
         ],
         // Limits of the other groups declared by modules.
         'groups' => [
-            'backup' => 1,
-            // Calls to a remote service, often limited or paid.
-            'third_party' => 1,
-            // One job by thumbnail, so they should not wait the heavy jobs.
-            'thumbnail' => 3,
+        ],
+        // Old groups, still declared by the older versions of the modules.
+        'aliases' => [
+            'backup' => 'heavy',
+            'import' => 'heavy',
+            'reference' => 'heavy',
+            'third_party' => 'remote',
+            'thumbnail' => 'remote',
         ],
         // Rules of the queue by job class (see \JobQueue\Stdlib\Policy). The
         // modules declare the rules of their jobs in their own config, under the
@@ -63,18 +67,36 @@ return [
                 'merge' => ['resource_ids'],
             ],
             'AiGenerator\Job\AiRecordsGenerate' => [
-                'group' => 'third_party',
+                'group' => 'remote',
                 'merge' => ['query.id'],
             ],
             'BulkImport\Job\ExtractMediaMetadata' => [
             ],
+            'BulkImport\Job\Import' => [
+                'group' => 'heavy',
+            ],
+            'BulkImport\Job\Undo' => [
+                'group' => 'heavy',
+            ],
             'CacheNavigation\Job\CacheNavigation' => [
             ],
             'ChaoticumSeminario\Job\GoogleSpeechToText' => [
-                'group' => 'third_party',
+                'group' => 'remote',
                 'merge' => ['ids'],
             ],
+            'CmapImport\Job\Import' => [
+                'group' => 'heavy',
+            ],
+            'CmapImport\Job\UndoImport' => [
+                'group' => 'heavy',
+            ],
             'Cron\Job\CronTasks' => [
+            ],
+            'CSVImport\Job\Import' => [
+                'group' => 'heavy',
+            ],
+            'CSVImport\Job\Undo' => [
+                'group' => 'heavy',
             ],
             'DerivativeMedia\Job\CreateDerivatives' => [
                 'group' => 'heavy',
@@ -91,16 +113,28 @@ return [
             'DerivativeMedia\Job\DerivativeMediaFile' => [
                 'group' => 'heavy',
             ],
+            'DspaceConnector\Job\Import' => [
+                'group' => 'heavy',
+            ],
+            'DspaceConnector\Job\Undo' => [
+                'group' => 'heavy',
+            ],
             'DynamicItemSets\Job\AttachItemsToItemSets' => [
                 'merge' => ['item_set_ids'],
             ],
+            'Ead\Job\ImportEad' => [
+                'group' => 'heavy',
+            ],
+            'EADImport\Job\ImportJob' => [
+                'group' => 'heavy',
+            ],
             'EasyAdmin\Job\Backup' => [
-                'group' => 'backup',
+                'group' => 'heavy',
             ],
             'EasyAdmin\Job\CronTasks' => [
             ],
             'EasyAdmin\Job\DatabaseBackup' => [
-                'group' => 'backup',
+                'group' => 'heavy',
             ],
             'EasyAdmin\Job\DbSession' => [
             ],
@@ -114,7 +148,7 @@ return [
                 'group' => 'heavy',
             ],
             'External\Job\ImportThumbnail' => [
-                'group' => 'thumbnail',
+                'group' => 'remote',
             ],
             'External\Job\PrepareExternalMedia' => [
                 'merge' => ['ids'],
@@ -125,8 +159,17 @@ return [
             'ExtractText\Job\RefreshMediaText' => [
                 'group' => 'heavy',
             ],
+            'FedoraConnector\Job\Import' => [
+                'group' => 'heavy',
+            ],
+            'FedoraConnector\Job\Undo' => [
+                'group' => 'heavy',
+            ],
             'IiifSearch\Job\ExtractOcr' => [
                 'group' => 'heavy',
+                'merge' => ['item_ids'],
+            ],
+            'IiifSearch\Job\ExtractSubtitles' => [
                 'merge' => ['item_ids'],
             ],
             'IiifServer\Job\CacheManifests' => [
@@ -150,6 +193,35 @@ return [
                 'group' => 'heavy',
                 'merge' => ['medias'],
             ],
+            'OaiPmhHarvester\Job\DeleteHarvestedEntities' => [
+                'group' => 'heavy',
+            ],
+            'OaiPmhHarvester\Job\Harvest' => [
+                'group' => 'heavy',
+            ],
+            'Omeka2Importer\Job\Import' => [
+                'group' => 'heavy',
+            ],
+            'Omeka2Importer\Job\Undo' => [
+                'group' => 'heavy',
+            ],
+            'Osii\Job\DoImport' => [
+                'group' => 'heavy',
+            ],
+            'Scripto\Job\ImportProject' => [
+                'group' => 'heavy',
+            ],
+            'Scripto\Job\UnimportProject' => [
+                'group' => 'heavy',
+            ],
+            'Reference\Job\RebuildCache' => [
+                'group' => 'heavy',
+                'merge' => ['keys'],
+            ],
+            'Reference\Job\WarmCache' => [
+                'group' => 'heavy',
+                'merge' => ['page_ids'],
+            ],
             'SearchSolr\Job\CreateSolrSuggesters' => [
             ],
             'Sparql\Job\IndexTriplestore' => [
@@ -164,6 +236,18 @@ return [
             'Vikus\Job\GenerateData' => [
             ],
             'Zip\Job\ZipFiles' => [
+                'group' => 'heavy',
+            ],
+            'ZoteroImport\Job\Import' => [
+                'group' => 'heavy',
+            ],
+            'ZoteroImport\Job\UndoImport' => [
+                'group' => 'heavy',
+            ],
+            'ZoteroImportplus\Job\Import' => [
+                'group' => 'heavy',
+            ],
+            'ZoteroImportplus\Job\UndoImport' => [
                 'group' => 'heavy',
             ],
         ],
