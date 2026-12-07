@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-30 00:00+0000\n"
+"POT-Creation-Date: 2026-12-12 10:26+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -17,12 +17,12 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: Module.php:66
+#: Module.php:89
 #, php-format
 msgid "The module %1$s should be upgraded to version %2$s or later."
 msgstr ""
 
-#: Module.php:138
+#: Module.php:161
 msgid ""
 "Recently, {count} jobs ended without closing after {min} to {max} seconds "
 "(last: job #{job_id} on {date}). If the durations are similar, the server "
@@ -48,34 +48,40 @@ msgstr ""
 msgid "Maximum running jobs of indexation (0 for unlimited)"
 msgstr ""
 
-#: src/Stdlib/JobQueue.php:248
+#: src/Stdlib/JobQueue.php:222
+msgid ""
+"The same job is already waiting to start (job #{job_id}), so it is not added "
+"again."
+msgstr ""
+
+#: src/Stdlib/JobQueue.php:268
 msgid ""
 "The job #{job_id} is queued in the group \"{group}\": it will start when a "
 "place is available."
 msgstr ""
 
-#: src/Stdlib/JobQueue.php:366
+#: src/Stdlib/JobQueue.php:386
 msgid "The queue of jobs cannot be processed: {message}"
 msgstr ""
 
-#: src/Stdlib/JobQueue.php:491
+#: src/Stdlib/JobQueue.php:511
 msgid ""
 "The job #{job_id} did not start: its place in the queue is released. Check "
 "the php-cli."
 msgstr ""
 
-#: src/Stdlib/JobQueue.php:532
+#: src/Stdlib/JobQueue.php:552
 msgid ""
 "The process of the job #{job_id} ended without closing it after {duration} "
 "seconds: the job is set as error and its place in the queue is released. The "
 "server may limit the duration of the processes."
 msgstr ""
 
-#: src/Stdlib/JobQueue.php:620
+#: src/Stdlib/JobQueue.php:640
 msgid "The job #{job_id} cannot be resumed: {message}"
 msgstr ""
 
-#: src/Stdlib/JobQueue.php:628
+#: src/Stdlib/JobQueue.php:648
 msgid ""
 "The job #{job_id} is resumed from its last state as job #{job_id_new} "
 "(attempt {attempt})."
