@@ -101,4 +101,43 @@ class PolicyTest extends TestCase
             ],
         ];
     }
+
+    /**
+     * The imports are heavy jobs, that run one at a time, even with distinct
+     * files.
+     */
+    public function testImportsAreHeavyJobs(): void
+    {
+        $config = (require dirname(__DIR__, 3) . '/config/module.config.php')['jobqueue'];
+        $policy = new Policy($config['jobs'], $config['aliases']);
+        $this->assertSame(1, $config['config']['jobqueue_limit_heavy']);
+        foreach (['CSVImport\Job\Import', 'CSVImport\Job\Undo', 'BulkImport\Job\Import', 'BulkImport\Job\Undo'] as $class) {
+            $this->assertSame('heavy', $policy->group($class, ['filepath' => '/tmp/a']), $class);
+        }
+        $this->assertNotSame(
+            $policy->key('CSVImport\Job\Import', ['filepath' => '/tmp/a'], 1),
+            $policy->key('CSVImport\Job\Import', ['filepath' => '/tmp/b'], 1)
+        );
+    }
+
+    /**
+     * The old groups still declared by the older versions of the modules are
+     * processed as the current ones.
+     */
+    public function testOldGroupsAreProcessedAsTheCurrentOnes(): void
+    {
+        $config = (require dirname(__DIR__, 3) . '/config/module.config.php')['jobqueue'];
+        $policy = new Policy([
+            'Backup' => ['group' => 'backup'],
+            'Import' => ['group' => 'import'],
+            'Cache' => ['group' => 'reference', 'group_all' => 'third_party', 'merge' => ['keys']],
+            'Thumbnail' => ['group' => 'thumbnail'],
+        ], $config['aliases']);
+        $this->assertSame('heavy', $policy->group('Backup'));
+        $this->assertSame('heavy', $policy->group('Import'));
+        $this->assertSame('heavy', $policy->group('Cache', ['keys' => ['a']]));
+        $this->assertSame('remote', $policy->group('Cache', ['keys' => []]));
+        $this->assertSame('remote', $policy->group('Thumbnail'));
+        $this->assertSame('default', $policy->group('Other'));
+    }
 }

@@ -73,6 +73,27 @@ class JobQueueTest extends AbstractHttpControllerTestCase
         $this->assertSame(2, $this->countRows());
     }
 
+    /**
+     * A job without ids to merge is the same job: it is not added twice, and
+     * the user is warned.
+     */
+    public function testSameJobWithoutIdsToMergeIsNotAddedTwiceWithAWarning(): void
+    {
+        $writer = new \Laminas\Log\Writer\Mock();
+        $this->getApplicationServiceLocator()->get('Omeka\Logger')->addWriter($writer);
+        $this->jobQueue->setPolicy(new Policy([
+            DummyJob::class => ['group' => 'test'],
+        ]));
+
+        $this->dispatchJob(['file' => 'a.csv']);
+        $queued = $this->dispatchJob(['file' => 'b.csv']);
+        $duplicate = $this->dispatchJob(['file' => 'b.csv']);
+
+        $this->assertSame($queued->getId(), $duplicate->getId());
+        $messages = array_column($writer->events, 'message');
+        $this->assertCount(1, array_filter($messages, fn ($message) => strpos($message, 'is not added again') !== false));
+    }
+
     public function testGroupLimitQueuesTheOtherJobs(): void
     {
         $running = $this->dispatchJob(['ids' => [1], 'mode' => 'a']);
