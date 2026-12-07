@@ -196,6 +196,11 @@ class JobQueue
                 $job = $entityManager->find(Job::class, (int) $queued['job_id']);
                 if ($job) {
                     $entityManager->refresh($job);
+                    // A job without lists of ids to merge is the same job, so
+                    // the user is warned that it is not added twice.
+                    if (empty($this->policy->rule($class)['merge'])) {
+                        $this->warnDuplicate($job);
+                    }
                 }
                 return $job;
             }
@@ -206,6 +211,21 @@ class JobQueue
         $this->pending = ['group' => $group, 'key' => $key, 'overlap' => !empty($this->policy->rule($class)['overlap'])];
         $event->setParam('strategy', new Queue($this));
         return null;
+    }
+
+    /**
+     * Warn that a job is not added, since the same job is already queued.
+     */
+    protected function warnDuplicate(Job $job): void
+    {
+        $message = new \Common\Stdlib\PsrMessage(
+            'The same job is already waiting to start (job #{job_id}), so it is not added again.', // @translate
+            ['job_id' => $job->getId()]
+        );
+        $this->logger->notice($message->getMessage(), $message->getContext());
+        if (PHP_SAPI !== 'cli') {
+            $this->services->get('ControllerPluginManager')->get('messenger')->addWarning($message);
+        }
     }
 
     /**
